@@ -1,0 +1,871 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>منصة متابعة أعمال الطلاب</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+*{font-family:'Tajawal',sans-serif;box-sizing:border-box;margin:0;padding:0}
+body{background:linear-gradient(135deg,#0A1628,#132847);min-height:100vh}
+.card{background:linear-gradient(145deg,rgba(19,40,71,0.95),rgba(10,22,40,0.98));border:1px solid rgba(201,162,39,0.2);border-radius:12px}
+.input-field{background:rgba(255,255,255,0.05);border:1px solid rgba(201,162,39,0.3);color:white;padding:10px;border-radius:8px;width:100%}
+.input-field:focus{border-color:#C9A227;outline:none}
+.btn{padding:10px 20px;border-radius:8px;font-weight:700;cursor:pointer;border:none;transition:all 0.3s}
+.btn-gold{background:linear-gradient(135deg,#8B6914,#C9A227);color:#0A1628}
+.btn-blue{background:linear-gradient(135deg,#1E40AF,#3B82F6);color:white}
+.btn-green{background:linear-gradient(135deg,#065F46,#10B981);color:white}
+.btn-purple{background:linear-gradient(135deg,#6B21A8,#A855F7);color:white}
+.btn-outline{background:transparent;border:2px solid #C9A227;color:#C9A227}
+.grade-cell{width:65px;text-align:center;padding:6px;border-radius:6px;background:rgba(255,255,255,0.08);border:1px solid rgba(201,162,39,0.3);color:white;font-size:13px}
+.grade-cell:focus{border-color:#C9A227;outline:none}
+.table-header{background:linear-gradient(135deg,#8B6914,#C9A227);color:#0A1628}
+.scrollbar::-webkit-scrollbar{width:6px;height:6px}
+.scrollbar::-webkit-scrollbar-thumb{background:#C9A227;border-radius:3px}
+.modal-bg{position:fixed;inset:0;background:rgba(10,22,40,0.95);display:flex;align-items:center;justify-content:center;z-index:1000;padding:20px}
+.notif{position:fixed;top:80px;right:20px;padding:15px 25px;border-radius:10px;color:white;font-weight:bold;z-index:2000}
+.tab-on{background:#C9A227;color:#0A1628}
+.tab-off{color:rgba(255,255,255,0.6)}
+textarea.bulk{font-family:monospace;line-height:2;min-height:200px}
+.chart-box{position:relative;height:300px}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const{useState,useEffect,useMemo,useRef}=React;
+
+const CFG={school:'مدرسة معن بن عدي الابتدائية',teacher:'محمد حسين جابر القحطاني',city:'جدة',year:'1447 هـ',grades:['الأول','الثاني','الثالث','الرابع','الخامس','السادس'],classes:[1,2,3,4,5,6,7,8,9,10]};
+
+const BEHS={pos:['المشاركة الفعالة','الالتزام','التعاون','حسن الخلق','الاجتهاد','المحافظة على الصلاة','الصدق','احترام المعلمين'],neg:['عدم الالتزام','التأخر','الغياب','عدم الواجبات','الإزعاج','التنمر','ألفاظ سيئة','عدم الاحترام']};
+
+const gId=()=>'id'+Math.random().toString(36).slice(2)+Date.now();
+const fmt=(n,d=1)=>typeof n==='number'&&!isNaN(n)?n.toFixed(d):'0';
+const today=()=>new Date().toISOString().split('T')[0];
+
+// حساب الفترة (100 درجة)
+const calcP2=g=>{
+    const task=parseFloat(g.taskPerf)||0;
+    const oral=parseFloat(g.oralWritten)||0;
+    return{task,oral,t:task+oral};
+};
+
+const getLv=t=>{
+    if(t>=90)return{l:'ممتاز',c:'text-emerald-400',bg:'bg-emerald-500'};
+    if(t>=80)return{l:'جيد جداً',c:'text-blue-400',bg:'bg-blue-500'};
+    if(t>=70)return{l:'جيد',c:'text-yellow-400',bg:'bg-yellow-500'};
+    if(t>=60)return{l:'مقبول',c:'text-orange-400',bg:'bg-orange-500'};
+    return{l:'ضعيف',c:'text-red-400',bg:'bg-red-500'};
+};
+
+const Notif=({msg,type,hide})=>msg?<div className={`notif ${type==='ok'?'bg-emerald-500':type==='warn'?'bg-yellow-500':'bg-red-500'}`}>{msg}<button onClick={hide} className="mr-4">×</button></div>:null;
+
+const Header=()=><header className="bg-gradient-to-r from-[#0A1628] via-[#132847] to-[#1E3A5F] py-4 px-6 sticky top-0 z-50"><div className="max-w-7xl mx-auto flex items-center justify-between"><div className="flex items-center gap-3"><div className="w-12 h-12 bg-white rounded-full flex items-center justify-center"><span className="text-[#0A1628] font-bold text-xs">وزارة التعليم</span></div><div><h1 className="text-[#C9A227] font-bold">المملكة العربية السعودية</h1><p className="text-white/70 text-sm">وزارة التعليم</p></div></div><div className="text-center flex-1"><h2 className="text-[#C9A227] font-bold text-xl">{CFG.school}</h2><p className="text-white/80 text-sm">المعلم: {CFG.teacher} | {CFG.city} | {CFG.year}</p></div><div className="w-12 h-12 bg-green-600 rounded-full flex items-center justify-center"><span className="text-white font-bold text-sm">2030</span></div></div></header>;
+
+const Nav=({tab,set})=>{
+    const tabs=[
+        {id:'home',l:'الرئيسية',i:'🏠'},
+        {id:'students',l:'الطلاب',i:'👨‍🎓'},
+        {id:'p2',l:'الفترة',i:'📋'},
+        {id:'beh',l:'السلوك',i:'⭐'},
+        {id:'stats',l:'التحليلات',i:'📈'},
+        {id:'plans',l:'الخطط',i:'🎯'}
+    ];
+    return<nav className="bg-[#132847]/80 border-b border-[#C9A227]/20 py-3 px-4"><div className="max-w-7xl mx-auto flex flex-wrap justify-center gap-2">{tabs.map(t=><button key={t.id} onClick={()=>set(t.id)} className={`px-4 py-2 rounded-lg font-bold text-sm ${tab===t.id?'tab-on':'tab-off'}`}>{t.i} <span className="hidden sm:inline">{t.l}</span></button>)}</div></nav>;
+};
+
+// ==================== استيراد Excel محسّن ====================
+const parseExcelFile=(workbook,grade,cls)=>{
+    const result={students:[],log:[],errors:[]};
+    
+    try{
+        const sheet=workbook.Sheets[workbook.SheetNames[0]];
+        const rows=XLSX.utils.sheet_to_json(sheet,{header:1,defval:''});
+        
+        if(rows.length<2){
+            result.errors.push('الملف فارغ');
+            return result;
+        }
+        
+        result.log.push(`📊 تم قراءة ${rows.length} صف`);
+        
+        // البحث عن صف العناوين
+        let headerIdx=0;
+        for(let i=0;i<Math.min(rows.length,5);i++){
+            const rowText=(rows[i]||[]).join(' ');
+            if(rowText.includes('اسم')||rowText.includes('الطالب')){
+                headerIdx=i;
+                break;
+            }
+        }
+        
+        const headers=(rows[headerIdx]||[]).map(h=>String(h||'').trim());
+        result.log.push(`📋 العناوين في السطر ${headerIdx+1}`);
+        
+        // تحديد الأعمدة بدقة
+        let nameCol=-1, taskCol=-1, oralCol=-1, totalCol=-1, classCol=-1, idCol=-1;
+        
+        headers.forEach((h,i)=>{
+            const hl=h.toLowerCase();
+            if(hl.includes('اسم الطالب')||hl.includes('اسم')){nameCol=i;}
+            if(hl.includes('المهام الأدائية')||hl.includes('والمشاركة والتفاعل')||hl.includes('/40')){taskCol=i;}
+            if(hl.includes('شفوية')||hl.includes('تحريرية')||hl.includes('/60')){oralCol=i;}
+            if(hl.includes('مجموع')||hl.includes('/100')){totalCol=i;}
+            if(hl.includes('الفصل')&&!hl.includes('مجموع')){classCol=i;}
+            if(hl.includes('رقم الطالب')||hl.includes('رقم')){idCol=i;}
+        });
+        
+        result.log.push(`🔍 الأعمدة: اسم=${nameCol}, مهام=${taskCol}, شفوية=${oralCol}, مجموع=${totalCol}`);
+        
+        // قراءة البيانات
+        const dataRows=rows.slice(headerIdx+1);
+        let importedWithGrades=0;
+        
+        for(const row of dataRows){
+            if(!row||row.length===0)continue;
+            
+            // الحصول على الاسم
+            let name='';
+            if(nameCol>=0&&row[nameCol]){
+                name=String(row[nameCol]).trim();
+            }
+            
+            if(!name||name.length<3)continue;
+            if(['اسم','الطالب','رقم','الصف','مجموع'].some(w=>name===w))continue;
+            
+            // الحصول على الدرجات
+            let taskPerf=0, oralWritten=0;
+            
+            if(taskCol>=0&&row[taskCol]!==undefined&&row[taskCol]!==''){
+                const val=parseFloat(String(row[taskCol]).replace(/[^\d.]/g,''));
+                if(!isNaN(val))taskPerf=Math.min(val,40);
+            }
+            
+            if(oralCol>=0&&row[oralCol]!==undefined&&row[oralCol]!==''){
+                const val=parseFloat(String(row[oralCol]).replace(/[^\d.]/g,''));
+                if(!isNaN(val))oralWritten=Math.min(val,60);
+            }
+            
+            // إذا لم نجد الأعمدة، نحاول من المجموع
+            if(taskPerf===0&&oralWritten===0&&totalCol>=0){
+                // نفترض توزيع افتراضي
+            }
+            
+            const studentId=idCol>=0?String(row[idCol]||''):'';
+            const classNum=classCol>=0?parseInt(row[classCol])||cls:cls;
+            
+            if(taskPerf>0||oralWritten>0)importedWithGrades++;
+            
+            const student={
+                id:gId(),
+                studentId,
+                name,
+                grade,
+                cls:classNum,
+                g2_1:{taskPerf,oralWritten},
+                g2_2:{taskPerf,oralWritten},
+                behs:[],
+                created:today()
+            };
+            
+            result.students.push(student);
+        }
+        
+        result.log.push(`✅ ${result.students.length} طالب`);
+        result.log.push(`📝 ${importedWithGrades} طالب مع درجات`);
+        
+    }catch(err){
+        result.errors.push(err.message);
+    }
+    
+    return result;
+};
+
+// ==================== نافذة الإدخال الجماعي ====================
+const BulkModal=({type,close,submit})=>{
+    const[txt,setTxt]=useState('');
+    
+    const templates={
+        names:'اياد هاني عطية الرشدي\nحمد بن علي القحطاني\nعبد سلطان محمد العمري',
+        p2:'اياد هاني عطية الرشدي , 40 , 51\nحمد بن علي القحطاني , 40 , 60\nعبد سلطان محمد العمري , 40 , 48.5',
+        beh:'اياد هاني عطية , إيجابي , المشاركة الفعالة\nحمد بن علي , سلبي , الغياب'
+    };
+    
+    const titles={
+        names:'إضافة أسماء متعددة',
+        p2:'إضافة مع درجات الفترة',
+        beh:'إضافة سلوكيات'
+    };
+    
+    const formats={
+        names:'اسم كل طالب في سطر',
+        p2:'الاسم , المهام والمشاركة(/40) , شفوية وتحريرية(/60)',
+        beh:'الاسم , النوع(إيجابي/سلبي) , السلوك'
+    };
+    
+    const parse=()=>{
+        const lines=txt.split('\n').map(l=>l.trim()).filter(l=>l.length>3);
+        return lines.map(line=>{
+            if(type==='names')return{name:line,g2_1:{taskPerf:0,oralWritten:0},g2_2:{taskPerf:0,oralWritten:0},behs:[]};
+            
+            const parts=line.split(/[,،\t]+/).map(p=>p.trim());
+            const name=parts[0];
+            
+            if(type==='p2'){
+                const taskPerf=Math.min(parseFloat(parts[1])||0,40);
+                const oralWritten=Math.min(parseFloat(parts[2])||0,60);
+                return{
+                    name,
+                    g2_1:{taskPerf,oralWritten},
+                    g2_2:{taskPerf,oralWritten},
+                    behs:[]
+                };
+            }
+            
+            if(type==='beh'){
+                return{name,g2_1:{taskPerf:0,oralWritten:0},g2_2:{taskPerf:0,oralWritten:0},behs:[{id:gId(),type:parts[1]?.includes('سلب')?'neg':'pos',beh:parts[2]||'',date:today()}]};
+            }
+            
+            return{name,g2_1:{taskPerf:0,oralWritten:0},g2_2:{taskPerf:0,oralWritten:0},behs:[]};
+        }).filter(e=>e.name&&e.name.length>=3);
+    };
+    
+    return(
+        <div className="modal-bg" onClick={close}>
+            <div className="card p-6 w-full max-w-3xl max-h-[90vh] overflow-y-auto" onClick={e=>e.stopPropagation()}>
+                <h2 className="text-xl font-bold text-[#C9A227] mb-4">{titles[type]}</h2>
+                <div className="bg-[#C9A227]/10 border border-[#C9A227]/30 rounded-lg p-3 mb-4">
+                    <p className="text-[#C9A227] text-sm font-bold">الصيغة: <span className="text-white/80 font-normal">{formats[type]}</span></p>
+                </div>
+                <button onClick={()=>setTxt(templates[type])} className="btn btn-outline text-sm mb-4">📥 تحميل قالب نموذجي</button>
+                <textarea value={txt} onChange={e=>setTxt(e.target.value)} placeholder="أدخل البيانات هنا..." className="input-field bulk w-full mb-4"/>
+                <div className="flex gap-3">
+                    <button onClick={()=>{const data=parse();if(data.length>0){submit(data);close()}}} className="btn btn-gold flex-1">إضافة ({parse().length})</button>
+                    <button onClick={close} className="btn btn-outline flex-1">إلغاء</button>
+                </div>
+            </div>
+        </div>
+    );
+};
+
+// ==================== نافذة الاستيراد ====================
+const ImportModal=({close,onImport,grade,cls})=>{
+    const[log,setLog]=useState([]);
+    const[result,setResult]=useState(null);
+    const[loading,setLoading]=useState(false);
+    
+    const handleFile=async(file)=>{
+        setLoading(true);
+        setLog(['📂 جاري القراءة...']);
+        setResult(null);
+        
+        try{
+            const data=await file.arrayBuffer();
+            const wb=XLSX.read(data,{type:'array'});
+            const parseResult=parseExcelFile(wb,grade,cls);
+            setLog(parseResult.log);
+            setResult(parseResult);
+        }catch(e){
+            setLog([`❌ ${e.message}`]);
+            setResult({students:[],errors:[e.message]});
+        }
+        
+        setLoading(false);
+    };
+    
+    return(
+        <div className="modal-bg" onClick={close}>
+            <div className="card p-6 w-full max-w-2xl" onClick={e=>e.stopPropagation()}>
+                <h2 className="text-xl font-bold text-[#C9A227] mb-4">📥 استيراد من Excel</h2>
+                
+                <div className="bg-blue-900/30 border border-blue-500/30 rounded-lg p-4 mb-4">
+                    <p className="text-blue-400 font-bold text-sm mb-2">📋 الأعمدة المدعومة من ملفك:</p>
+                    <ul className="text-white/70 text-xs space-y-1">
+                        <li>• <span className="text-emerald-400">رقم الطالب</span></li>
+                        <li>• <span className="text-emerald-400">اسم الطالب</span></li>
+                        <li>• <span className="text-emerald-400">الفصل</span></li>
+                        <li>• <span className="text-emerald-400">المهام الأدائية والمشاركة والتفاعل /40</span></li>
+                        <li>• <span className="text-emerald-400">تقويمات شفوية وتحريرية /60</span></li>
+                        <li>• <span className="text-emerald-400">مجموع الفصل /100</span></li>
+                    </ul>
+                </div>
+                
+                <div 
+                    className="border-2 border-dashed border-white/30 rounded-xl p-8 text-center cursor-pointer hover:border-[#C9A227]/50"
+                    onClick={()=>document.getElementById('fileIn').click()}
+                >
+                    <input id="fileIn" type="file" accept=".xlsx,.xls,.csv" onChange={e=>e.target.files[0]&&handleFile(e.target.files[0])} className="hidden"/>
+                    <span className="text-4xl block mb-3">📁</span>
+                    <p className="text-white/80 font-bold">اضغط لاختيار ملف Excel</p>
+                </div>
+                
+                {(loading||log.length>0)&&(
+                    <div className="mt-4 bg-[#0A1628] rounded-lg p-4 max-h-40 overflow-y-auto">
+                        {loading&&<p className="text-blue-400 animate-pulse">⏳ جاري المعالجة...</p>}
+                        {log.map((l,i)=><p key={i} className="text-white/70 text-sm">{l}</p>)}
+                    </div>
+                )}
+                
+                {result&&result.students.length>0&&(
+                    <div className="mt-4 bg-emerald-900/30 border border-emerald-500/50 rounded-lg p-3">
+                        <p className="text-emerald-400 font-bold">✅ {result.students.length} طالب جاهز للاستيراد</p>
+                    </div>
+                )}
+                
+                <div className="flex gap-3 mt-6">
+                    <button 
+                        onClick={()=>{if(result?.students.length>0){onImport(result.students);close()}}} 
+                        disabled={!result||result.students.length===0} 
+                        className="btn btn-gold flex-1 disabled:opacity-50"
+                    >
+                        استيراد
+                    </button>
+                    <button onClick={close} className="btn btn-outline flex-1">إلغاء</button>
+                </div>
+            </div>
+        </div>
+    );
+};
+
+// ==================== الصفحة الرئيسية ====================
+const Home=({students,grade,cls})=>{
+    const flt=useMemo(()=>students.filter(s=>s.grade===grade&&s.cls===cls),[students,grade,cls]);
+    
+    const stats=useMemo(()=>{
+        if(!flt.length)return null;
+        const tots=flt.map(s=>calcP2(s.g2_1).t);
+        const pass=tots.filter(t=>t>=60).length;
+        return{
+            cnt:flt.length,
+            avg:tots.reduce((a,b)=>a+b,0)/tots.length,
+            max:Math.max(...tots),
+            min:Math.min(...tots),
+            rate:(pass/tots.length)*100
+        };
+    },[flt]);
+    
+    const top=useMemo(()=>[...flt].sort((a,b)=>calcP2(b.g2_1).t-calcP2(a.g2_1).t).slice(0,5),[flt]);
+    
+    return(
+        <div className="space-y-6">
+            <div className="card p-8 text-center">
+                <h1 className="text-4xl font-bold text-[#C9A227] mb-3">منصة متابعة أعمال الطلاب</h1>
+                <p className="text-white/60">نظام شامل لمتابعة وتقييم أداء الطلاب</p>
+                <div className="flex justify-center gap-6 mt-6">
+                    <div className="bg-white/5 px-6 py-3 rounded-xl">
+                        <span className="text-white/50 text-sm">الصف:</span>
+                        <span className="text-[#C9A227] font-bold text-lg mr-2">{grade}</span>
+                    </div>
+                    <div className="bg-white/5 px-6 py-3 rounded-xl">
+                        <span className="text-white/50 text-sm">الفصل:</span>
+                        <span className="text-[#C9A227] font-bold text-lg mr-2">{cls}</span>
+                    </div>
+                </div>
+            </div>
+            
+            <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+                {[
+                    {l:'الطلاب',v:stats?.cnt||0,c:'text-[#C9A227]'},
+                    {l:'المتوسط',v:stats?fmt(stats.avg):'—',c:'text-blue-400'},
+                    {l:'أعلى',v:stats?.max||'—',c:'text-emerald-400'},
+                    {l:'أدنى',v:stats?.min||'—',c:'text-red-400'},
+                    {l:'النجاح',v:stats?`${fmt(stats.rate)}%`:'—',c:'text-yellow-400'}
+                ].map((s,i)=>(
+                    <div key={i} className="card p-5 text-center">
+                        <p className="text-white/50 text-sm">{s.l}</p>
+                        <p className={`text-2xl font-bold ${s.c}`}>{s.v}</p>
+                    </div>
+                ))}
+            </div>
+            
+            <div className="card p-6">
+                <h3 className="text-[#C9A227] font-bold text-lg mb-4">🏆 أفضل 5 طلاب</h3>
+                <div className="space-y-3">
+                    {top.map((s,i)=>{
+                        const t=calcP2(s.g2_1).t;
+                        const lv=getLv(t);
+                        return(
+                            <div key={s.id} className="flex items-center justify-between bg-white/5 p-4 rounded-xl">
+                                <div className="flex items-center gap-4">
+                                    <span className={`w-10 h-10 rounded-full flex items-center justify-center font-bold ${i<3?'bg-[#C9A227] text-[#0A1628]':'bg-white/20 text-white'}`}>{i+1}</span>
+                                    <span className="text-white font-bold">{s.name}</span>
+                                </div>
+                                <span className={`text-xl font-bold ${lv.c}`}>{t}</span>
+                            </div>
+                        );
+                    })}
+                    {top.length===0&&<p className="text-white/40 text-center py-8">لا يوجد طلاب</p>}
+                </div>
+            </div>
+        </div>
+    );
+};
+
+// ==================== صفحة الطلاب - معدّلة ====================
+const Students=({students,setStudents,grade,setGrade,cls,setCls,notify})=>{
+    const[modal,setModal]=useState(null);
+    const[search,setSearch]=useState('');
+    
+    const flt=useMemo(()=>students.filter(s=>s.grade===grade&&s.cls===cls&&s.name.includes(search)),[students,grade,cls,search]);
+    
+    const addBulk=(data)=>{
+        const exist=new Set(students.filter(s=>s.grade===grade&&s.cls===cls).map(s=>s.name));
+        const news=data.filter(d=>!exist.has(d.name)).map(d=>({...d,id:gId(),grade,cls,created:today()}));
+        if(news.length>0){
+            setStudents([...students,...news]);
+            notify(`تم إضافة ${news.length} طالب`,'ok');
+        }else{
+            notify('جميع الأسماء موجودة','warn');
+        }
+    };
+    
+    const del=id=>{
+        if(confirm('حذف الطالب؟')){
+            setStudents(students.filter(s=>s.id!==id));
+            notify('تم الحذف','warn');
+        }
+    };
+    
+    return(
+        <div className="space-y-6">
+            {modal==='names'&&<BulkModal type="names" close={()=>setModal(null)} submit={addBulk}/>}
+            {modal==='p2'&&<BulkModal type="p2" close={()=>setModal(null)} submit={addBulk}/>}
+            {modal==='import'&&<ImportModal close={()=>setModal(null)} onImport={addBulk} grade={grade} cls={cls}/>}
+            
+            <div className="card p-6">
+                <h2 className="text-xl font-bold text-[#C9A227] mb-4">اختيار الصف والفصل</h2>
+                <div className="grid grid-cols-2 gap-4">
+                    <select value={grade} onChange={e=>setGrade(e.target.value)} className="input-field">
+                        {CFG.grades.map(g=><option key={g} value={g} className="bg-[#0A1628]">الصف {g}</option>)}
+                    </select>
+                    <select value={cls} onChange={e=>setCls(+e.target.value)} className="input-field">
+                        {CFG.classes.map(c=><option key={c} value={c} className="bg-[#0A1628]">الفصل {c}</option>)}
+                    </select>
+                </div>
+            </div>
+            
+            <div className="card p-6">
+                <h2 className="text-xl font-bold text-[#C9A227] mb-4">إضافة الطلاب</h2>
+                <div className="grid grid-cols-3 gap-3 mb-6">
+                    <button onClick={()=>setModal('names')} className="btn btn-purple text-sm">👥 أسماء متعددة</button>
+                    <button onClick={()=>setModal('p2')} className="btn btn-green text-sm">📋 مع درجات الفترة</button>
+                    <button onClick={()=>setModal('import')} className="btn btn-gold text-sm">📥 استيراد Excel</button>
+                </div>
+                
+                <input type="text" placeholder="🔍 بحث..." value={search} onChange={e=>setSearch(e.target.value)} className="input-field mb-4"/>
+                
+                {/* جدول الطلاب المعدّل ليتوافق مع Excel */}
+                <div className="overflow-x-auto scrollbar">
+                    <table className="w-full text-sm">
+                        <thead>
+                            <tr className="table-header">
+                                <th className="p-3 text-center">#</th>
+                                <th className="p-3 text-right min-w-[180px]">اسم الطالب</th>
+                                <th className="p-3 text-center">الفصل</th>
+                                <th className="p-3 text-center bg-amber-700">المهام الأدائية<br/>والمشاركة والتفاعل<br/><span className="text-xs opacity-80">/40</span></th>
+                                <th className="p-3 text-center bg-blue-700">تقويمات شفوية<br/>وتحريرية<br/><span className="text-xs opacity-80">/60</span></th>
+                                <th className="p-3 text-center bg-emerald-700">مجموع الفصل<br/><span className="text-xs opacity-80">/100</span></th>
+                                <th className="p-3 text-center bg-purple-700">التقدير</th>
+                                <th className="p-3 text-center">حذف</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {flt.length===0?(
+                                <tr><td colSpan="8" className="p-8 text-center text-white/40">لا يوجد طلاب</td></tr>
+                            ):flt.map((s,i)=>{
+                                const p2=calcP2(s.g2_1);
+                                const lv=getLv(p2.t);
+                                return(
+                                    <tr key={s.id} className="border-b border-[#C9A227]/10 hover:bg-white/5">
+                                        <td className="p-3 text-white/60 text-center">{i+1}</td>
+                                        <td className="p-3 text-white font-bold text-right">{s.name}</td>
+                                        <td className="p-3 text-white/70 text-center">{s.cls}</td>
+                                        <td className="p-3 text-center font-bold text-amber-400">{p2.task||0}</td>
+                                        <td className="p-3 text-center font-bold text-blue-400">{p2.oral||0}</td>
+                                        <td className={`p-3 text-center font-bold text-lg ${lv.c}`}>{p2.t}</td>
+                                        <td className={`p-3 text-center font-bold ${lv.c}`}>{lv.l}</td>
+                                        <td className="p-3 text-center">
+                                            <button onClick={()=>del(s.id)} className="text-red-400 hover:text-red-300">🗑️</button>
+                                        </td>
+                                    </tr>
+                                );
+                            })}
+                        </tbody>
+                    </table>
+                </div>
+                <p className="text-white/40 text-sm mt-3">إجمالي: {flt.length}</p>
+            </div>
+        </div>
+    );
+};
+
+// ==================== صفحة نهاية الفترة ====================
+const P2Page=({students,setStudents,grade,setGrade,cls,setCls,notify})=>{
+    const[term,setTerm]=useState('الأول');
+    const flt=useMemo(()=>students.filter(s=>s.grade===grade&&s.cls===cls),[students,grade,cls]);
+    
+    const getG=s=>s[`g2_${term==='الأول'?'1':'2'}`]||{taskPerf:0,oralWritten:0};
+    
+    const upd=(id,k,v)=>{
+        const mx=k==='taskPerf'?40:60;
+        const n=Math.min(Math.max(0,parseFloat(v)||0),mx);
+        const key=`g2_${term==='الأول'?'1':'2'}`;
+        setStudents(students.map(s=>s.id===id?{...s,[key]:{...s[key],[k]:n}}:s));
+    };
+    
+    const save=()=>{
+        localStorage.setItem('eduData',JSON.stringify(students));
+        notify('تم الحفظ','ok');
+    };
+    
+    return(
+        <div className="space-y-6">
+            <div className="card p-6">
+                <div className="flex items-center justify-between flex-wrap gap-4">
+                    <div>
+                        <h2 className="text-2xl font-bold text-[#C9A227]">نتيجة نهاية الفترة</h2>
+                        <p className="text-white/60 text-sm">القرآن الكريم والدراسات الإسلامية</p>
+                    </div>
+                    <button onClick={save} className="btn btn-gold">💾 حفظ</button>
+                </div>
+            </div>
+            
+            <div className="card p-6">
+                <div className="grid grid-cols-3 gap-4">
+                    <select value={grade} onChange={e=>setGrade(e.target.value)} className="input-field">
+                        {CFG.grades.map(g=><option key={g} value={g} className="bg-[#0A1628]">الصف {g}</option>)}
+                    </select>
+                    <select value={cls} onChange={e=>setCls(+e.target.value)} className="input-field">
+                        {CFG.classes.map(c=><option key={c} value={c} className="bg-[#0A1628]">الفصل {c}</option>)}
+                    </select>
+                    <select value={term} onChange={e=>setTerm(e.target.value)} className="input-field">
+                        <option value="الأول" className="bg-[#0A1628]">الفترة الأولى</option>
+                        <option value="الثاني" className="bg-[#0A1628]">الفترة الثانية</option>
+                    </select>
+                </div>
+            </div>
+            
+            <div className="card overflow-hidden">
+                <div className="bg-gradient-to-r from-amber-700 to-amber-600 p-4">
+                    <h3 className="text-white font-bold text-lg text-center">نتيجة نهاية الفترة {term} - الصف {grade} - الفصل {cls}</h3>
+                </div>
+                <div className="overflow-x-auto scrollbar">
+                    <table className="w-full text-sm">
+                        <thead>
+                            <tr className="bg-amber-600 text-white">
+                                <th className="p-4 border border-amber-500">#</th>
+                                <th className="p-4 border border-amber-500 text-right min-w-[180px]">اسم الطالب</th>
+                                <th className="p-4 border border-amber-500">الفصل</th>
+                                <th className="p-4 border border-amber-500 bg-amber-700">
+                                    المهام الأدائية<br/>والمشاركة والتفاعل<br/><span className="text-xs opacity-80">/40</span>
+                                </th>
+                                <th className="p-4 border border-amber-500 bg-blue-700">
+                                    تقويمات شفوية<br/>وتحريرية<br/><span className="text-xs opacity-80">/60</span>
+                                </th>
+                                <th className="p-4 border border-amber-500 bg-emerald-700">
+                                    مجموع الفصل<br/><span className="text-xs opacity-80">/100</span>
+                                </th>
+                                <th className="p-4 border border-amber-500 bg-purple-700">التقدير</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {flt.length===0?(
+                                <tr><td colSpan="7" className="p-8 text-center text-white/40">لا يوجد طلاب</td></tr>
+                            ):flt.map((s,i)=>{
+                                const g=getG(s);
+                                const t=calcP2(g);
+                                const lv=getLv(t.t);
+                                return(
+                                    <tr key={s.id} className="border-b border-amber-900/30 hover:bg-white/5">
+                                        <td className="p-3 text-white/70 text-center">{i+1}</td>
+                                        <td className="p-3 text-white font-bold text-right">{s.name}</td>
+                                        <td className="p-3 text-white/70 text-center">{cls}</td>
+                                        <td className="p-3 text-center">
+                                            <input 
+                                                type="number" 
+                                                min="0" 
+                                                max="40" 
+                                                step="0.5" 
+                                                value={g.taskPerf||''} 
+                                                onChange={e=>upd(s.id,'taskPerf',e.target.value)} 
+                                                className="grade-cell"
+                                            />
+                                        </td>
+                                        <td className="p-3 text-center">
+                                            <input 
+                                                type="number" 
+                                                min="0" 
+                                                max="60" 
+                                                step="0.5" 
+                                                value={g.oralWritten||''} 
+                                                onChange={e=>upd(s.id,'oralWritten',e.target.value)} 
+                                                className="grade-cell"
+                                            />
+                                        </td>
+                                        <td className={`p-3 text-center bg-emerald-900/20 font-bold text-xl ${lv.c}`}>{t.t}</td>
+                                        <td className={`p-3 text-center font-bold ${lv.c}`}>{lv.l}</td>
+                                    </tr>
+                                );
+                            })}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    );
+};
+
+// ==================== صفحة السلوك ====================
+const BehPage=({students,setStudents,grade,cls,notify})=>{
+    const[sel,setSel]=useState(null);
+    const[modal,setModal]=useState(false);
+    const[newB,setNewB]=useState({type:'pos',beh:'',notes:''});
+    
+    const flt=useMemo(()=>students.filter(s=>s.grade===grade&&s.cls===cls),[students,grade,cls]);
+    const selS=useMemo(()=>flt.find(s=>s.id===sel),[flt,sel]);
+    
+    const addB=()=>{
+        if(!newB.beh){notify('اختر السلوك','err');return;}
+        const b={id:gId(),type:newB.type,beh:newB.beh,notes:newB.notes,date:today()};
+        setStudents(students.map(s=>s.id===sel?{...s,behs:[...(s.behs||[]),b]}:s));
+        setNewB({type:'pos',beh:'',notes:''});
+        setModal(false);
+        notify('تم الإضافة','ok');
+    };
+    
+    const delB=bid=>{
+        if(!confirm('حذف؟'))return;
+        setStudents(students.map(s=>s.id===sel?{...s,behs:(s.behs||[]).filter(b=>b.id!==bid)}:s));
+        notify('تم الحذف','warn');
+    };
+    
+    return(
+        <div className="space-y-6">
+            {modal&&(
+                <div className="modal-bg" onClick={()=>setModal(false)}>
+                    <div className="card p-6 w-full max-w-md" onClick={e=>e.stopPropagation()}>
+                        <h3 className="text-xl font-bold text-[#C9A227] mb-4">إضافة سلوك</h3>
+                        <div className="space-y-4">
+                            <div className="flex gap-4">
+                                <label className="flex items-center gap-2 cursor-pointer">
+                                    <input type="radio" checked={newB.type==='pos'} onChange={()=>setNewB({...newB,type:'pos',beh:''})} className="accent-emerald-500"/>
+                                    <span className="text-emerald-400">إيجابي</span>
+                                </label>
+                                <label className="flex items-center gap-2 cursor-pointer">
+                                    <input type="radio" checked={newB.type==='neg'} onChange={()=>setNewB({...newB,type:'neg',beh:''})} className="accent-red-500"/>
+                                    <span className="text-red-400">سلبي</span>
+                                </label>
+                            </div>
+                            <select value={newB.beh} onChange={e=>setNewB({...newB,beh:e.target.value})} className="input-field">
+                                <option value="">اختر السلوك</option>
+                                {BEHS[newB.type].map(b=><option key={b} value={b}>{b}</option>)}
+                            </select>
+                            <textarea value={newB.notes} onChange={e=>setNewB({...newB,notes:e.target.value})} className="input-field h-20" placeholder="ملاحظات"/>
+                        </div>
+                        <div className="flex gap-3 mt-6">
+                            <button onClick={addB} className="btn btn-gold flex-1">إضافة</button>
+                            <button onClick={()=>setModal(false)} className="btn btn-outline flex-1">إلغاء</button>
+                        </div>
+                    </div>
+                </div>
+            )}
+            
+            <div className="card p-6"><h2 className="text-2xl font-bold text-[#C9A227]">⭐ متابعة السلوك</h2></div>
+            
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <div className="card p-4 max-h-[500px] overflow-y-auto scrollbar">
+                    <h3 className="text-[#C9A227] font-bold mb-4">الطلاب</h3>
+                    {flt.map(s=>(
+                        <button key={s.id} onClick={()=>setSel(s.id)} className={`w-full p-3 mb-2 rounded-lg text-right ${sel===s.id?'bg-[#C9A227] text-[#0A1628]':'bg-white/5 text-white hover:bg-white/10'}`}>
+                            <div className="flex items-center justify-between">
+                                <span className="font-bold">{s.name}</span>
+                                <div className="flex gap-2 text-xs">
+                                    <span className="text-emerald-400">+{(s.behs||[]).filter(b=>b.type==='pos').length}</span>
+                                    <span className="text-red-400">-{(s.behs||[]).filter(b=>b.type==='neg').length}</span>
+                                </div>
+                            </div>
+                        </button>
+                    ))}
+                </div>
+                
+                <div className="lg:col-span-2">
+                    {selS?(
+                        <div className="space-y-4">
+                            <div className="card p-4 flex items-center justify-between">
+                                <h3 className="text-xl font-bold text-[#C9A227]">{selS.name}</h3>
+                                <button onClick={()=>setModal(true)} className="btn btn-gold text-sm">➕ إضافة</button>
+                            </div>
+                            
+                            <div className="card p-4">
+                                <h4 className="text-emerald-400 font-bold mb-3">✨ إيجابي</h4>
+                                <div className="space-y-2">
+                                    {(selS.behs||[]).filter(b=>b.type==='pos').map(b=>(
+                                        <div key={b.id} className="bg-emerald-900/20 border border-emerald-500/30 p-3 rounded-lg flex justify-between">
+                                            <div><p className="text-white font-bold">{b.beh}</p>{b.notes&&<p className="text-white/60 text-sm">{b.notes}</p>}<p className="text-white/40 text-xs mt-1">{b.date}</p></div>
+                                            <button onClick={()=>delB(b.id)} className="text-red-400">🗑️</button>
+                                        </div>
+                                    ))}
+                                    {(selS.behs||[]).filter(b=>b.type==='pos').length===0&&<p className="text-white/40 text-center py-4">لا توجد</p>}
+                                </div>
+                            </div>
+                            
+                            <div className="card p-4">
+                                <h4 className="text-red-400 font-bold mb-3">⚠️ سلبي</h4>
+                                <div className="space-y-2">
+                                    {(selS.behs||[]).filter(b=>b.type==='neg').map(b=>(
+                                        <div key={b.id} className="bg-red-900/20 border border-red-500/30 p-3 rounded-lg flex justify-between">
+                                            <div><p className="text-white font-bold">{b.beh}</p>{b.notes&&<p className="text-white/60 text-sm">{b.notes}</p>}<p className="text-white/40 text-xs mt-1">{b.date}</p></div>
+                                            <button onClick={()=>delB(b.id)} className="text-red-400">🗑️</button>
+                                        </div>
+                                    ))}
+                                    {(selS.behs||[]).filter(b=>b.type==='neg').length===0&&<p className="text-white/40 text-center py-4">لا توجد</p>}
+                                </div>
+                            </div>
+                        </div>
+                    ):(
+                        <div className="card p-8 text-center"><span className="text-4xl block mb-4">👈</span><p className="text-white/40">اختر طالباً</p></div>
+                    )}
+                </div>
+            </div>
+        </div>
+    );
+};
+
+// ==================== صفحة التحليلات ====================
+const Stats=({students,grade,cls})=>{
+    const barRef=useRef(null);const pieRef=useRef(null);const barC=useRef(null);const pieC=useRef(null);
+    const flt=useMemo(()=>students.filter(s=>s.grade===grade&&s.cls===cls),[students,grade,cls]);
+    
+    const an=useMemo(()=>{
+        if(!flt.length)return null;
+        const tots=flt.map(s=>calcP2(s.g2_1).t);
+        const avg=tots.reduce((a,b)=>a+b,0)/tots.length;
+        const dist={ممتاز:0,'جيد جداً':0,جيد:0,مقبول:0,ضعيف:0};
+        tots.forEach(t=>{dist[getLv(t).l]++});
+        const pass=tots.filter(t=>t>=60).length;
+        return{cnt:flt.length,avg,max:Math.max(...tots),min:Math.min(...tots),dist,rate:(pass/tots.length)*100};
+    },[flt]);
+    
+    useEffect(()=>{
+        if(!barRef.current||!an)return;
+        if(barC.current)barC.current.destroy();
+        const sorted=[...flt].sort((a,b)=>calcP2(b.g2_1).t-calcP2(a.g2_1).t);
+        barC.current=new Chart(barRef.current,{type:'bar',data:{labels:sorted.map(s=>s.name.split(' ').slice(0,2).join(' ')),datasets:[{data:sorted.map(s=>calcP2(s.g2_1).t),backgroundColor:sorted.map(s=>{const t=calcP2(s.g2_1).t;return t>=90?'#10B981':t>=80?'#3B82F6':t>=70?'#F59E0B':t>=60?'#F97316':'#EF4444'})}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},title:{display:true,text:'درجات الطلاب',color:'#C9A227',font:{size:16}}},scales:{y:{beginAtZero:true,max:100,ticks:{color:'#fff'}},x:{ticks:{color:'#fff',font:{size:8}}}}}});
+        return()=>{if(barC.current)barC.current.destroy()};
+    },[flt,an]);
+    
+    useEffect(()=>{
+        if(!pieRef.current||!an)return;
+        if(pieC.current)pieC.current.destroy();
+        pieC.current=new Chart(pieRef.current,{type:'doughnut',data:{labels:Object.keys(an.dist),datasets:[{data:Object.values(an.dist),backgroundColor:['#10B981','#3B82F6','#F59E0B','#F97316','#EF4444']}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'bottom',labels:{color:'#fff'}},title:{display:true,text:'توزيع المستويات',color:'#C9A227',font:{size:16}}}}});
+        return()=>{if(pieC.current)pieC.current.destroy()};
+    },[an]);
+    
+    if(!an)return<div className="card p-8 text-center text-white/40">لا توجد بيانات</div>;
+    
+    return(
+        <div className="space-y-6">
+            <div className="card p-6 text-center"><h2 className="text-2xl font-bold text-[#C9A227]">📊 التحليلات</h2></div>
+            <div className="grid grid-cols-2 md:grid-cols-5 gap-4">{[{l:'الطلاب',v:an.cnt,c:'text-[#C9A227]'},{l:'المتوسط',v:fmt(an.avg),c:'text-blue-400'},{l:'أعلى',v:an.max,c:'text-emerald-400'},{l:'أدنى',v:an.min,c:'text-red-400'},{l:'النجاح',v:`${fmt(an.rate)}%`,c:'text-yellow-400'}].map((s,i)=><div key={i} className="card p-4 text-center"><p className="text-white/50 text-sm">{s.l}</p><p className={`text-2xl font-bold ${s.c}`}>{s.v}</p></div>)}</div>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6"><div className="card p-6"><div className="chart-box"><canvas ref={barRef}></canvas></div></div><div className="card p-6"><div className="chart-box"><canvas ref={pieRef}></canvas></div></div></div>
+        </div>
+    );
+};
+
+// ==================== صفحة الخطط العلاجية ====================
+const Plans=({students,grade,cls})=>{
+    const[sel,setSel]=useState(null);
+    const flt=useMemo(()=>students.filter(s=>s.grade===grade&&s.cls===cls),[students,grade,cls]);
+    
+    const withPlans=useMemo(()=>flt.map(s=>{
+        const tot=calcP2(s.g2_1).t;
+        let plan;
+        if(tot<50)plan={n:'علاجية مكثفة',c:'red',strats:['تدريس فردي','وسائط متعددة','تبسيط المحتوى','إشراك ولي الأمر']};
+        else if(tot<70)plan={n:'دعم موجه',c:'orange',strats:['مجموعات صغيرة','تمارين إضافية','التعلم بالأقران']};
+        else if(tot<85)plan={n:'تعزيز',c:'yellow',strats:['أنشطة تعزيزية','مشاريع جماعية','تحديات تعليمية']};
+        else plan={n:'إثراء',c:'emerald',strats:['أنشطة إثرائية','مشاريع بحثية','مسابقات']};
+        
+        const gaps=[];
+        const g=s.g2_1||{};
+        if((g.taskPerf||0)<24)gaps.push({skill:'المهام الأدائية والمشاركة',sc:g.taskPerf||0,m:40,pct:((g.taskPerf||0)/40*100).toFixed(0)});
+        if((g.oralWritten||0)<36)gaps.push({skill:'تقويمات شفوية وتحريرية',sc:g.oralWritten||0,m:60,pct:((g.oralWritten||0)/60*100).toFixed(0)});
+        
+        return{...s,tot,plan,gaps};
+    }).sort((a,b)=>a.tot-b.tot),[flt]);
+    
+    const counts=useMemo(()=>{const c={int:0,tgt:0,reinf:0,enr:0};withPlans.forEach(s=>{if(s.tot<50)c.int++;else if(s.tot<70)c.tgt++;else if(s.tot<85)c.reinf++;else c.enr++});return c},[withPlans]);
+    const selD=useMemo(()=>withPlans.find(s=>s.id===sel),[withPlans,sel]);
+    
+    return(
+        <div className="space-y-6">
+            <div className="card p-6"><h2 className="text-2xl font-bold text-[#C9A227]">🎯 الخطط العلاجية</h2></div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">{[{l:'علاجية مكثفة',v:counts.int,c:'red'},{l:'دعم موجه',v:counts.tgt,c:'orange'},{l:'تعزيز',v:counts.reinf,c:'yellow'},{l:'إثراء',v:counts.enr,c:'emerald'}].map((p,i)=><div key={i} className="card p-5 text-center"><p className={`text-3xl font-bold text-${p.c}-400`}>{p.v}</p><p className="text-white/80 text-sm mt-1">{p.l}</p></div>)}</div>
+            
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <div className="card p-4 max-h-[500px] overflow-y-auto scrollbar">
+                    <h3 className="text-[#C9A227] font-bold mb-4">الطلاب</h3>
+                    {withPlans.map(s=><button key={s.id} onClick={()=>setSel(s.id)} className={`w-full p-3 mb-2 rounded-lg text-right border-r-4 border-${s.plan.c}-500 ${sel===s.id?'bg-[#C9A227]/20':'bg-white/5 hover:bg-white/10'}`}><div className="flex items-center justify-between"><span className="text-white font-bold">{s.name}</span><span className={getLv(s.tot).c}>{s.tot}</span></div><p className={`text-${s.plan.c}-400 text-xs mt-1`}>{s.plan.n}</p></button>)}
+                </div>
+                
+                <div className="lg:col-span-2">
+                    {selD?(
+                        <div className="space-y-4">
+                            <div className="card p-5"><h3 className="text-xl font-bold text-[#C9A227]">{selD.name}</h3><div className="grid grid-cols-3 gap-4 mt-4"><div className="bg-white/5 p-3 rounded-lg text-center"><p className="text-white/50 text-xs">المجموع</p><p className={`text-2xl font-bold ${getLv(selD.tot).c}`}>{selD.tot}</p></div><div className="bg-white/5 p-3 rounded-lg text-center"><p className="text-white/50 text-xs">المستوى</p><p className={`text-lg font-bold ${getLv(selD.tot).c}`}>{getLv(selD.tot).l}</p></div><div className="bg-white/5 p-3 rounded-lg text-center"><p className="text-white/50 text-xs">الخطة</p><p className={`text-sm font-bold text-${selD.plan.c}-400`}>{selD.plan.n}</p></div></div></div>
+                            
+                            <div className="card p-5"><h4 className="text-red-400 font-bold mb-3">⚠️ الفجوات</h4>{selD.gaps.length>0?<div className="space-y-2">{selD.gaps.map((g,i)=><div key={i} className="bg-red-900/20 border border-red-500/30 p-3 rounded-lg"><div className="flex justify-between"><span className="text-white font-bold">{g.skill}</span><span className="text-white/50">{g.sc}/{g.m}</span></div><div className="h-2 bg-white/10 rounded-full mt-2 overflow-hidden"><div className="h-full bg-red-500" style={{width:`${g.pct}%`}}></div></div></div>)}</div>:<p className="text-emerald-400 text-center py-4">لا توجد فجوات ✅</p>}</div>
+                            
+                            <div className="card p-5"><h4 className="text-blue-400 font-bold mb-3">📚 الاستراتيجيات</h4>{selD.plan.strats.map((s,i)=><div key={i} className="flex items-start gap-3 bg-blue-900/20 p-3 rounded-lg mb-2"><span className="w-7 h-7 bg-blue-500 text-white rounded-full flex items-center justify-center text-sm font-bold">{i+1}</span><span className="text-white/90">{s}</span></div>)}</div>
+                        </div>
+                    ):(
+                        <div className="card p-8 text-center"><span className="text-4xl block mb-4">👈</span><p className="text-white/40">اختر طالباً</p></div>
+                    )}
+                </div>
+            </div>
+        </div>
+    );
+};
+
+// ==================== التطبيق الرئيسي ====================
+const App=()=>{
+    const[tab,setTab]=useState('home');
+    const[grade,setGrade]=useState('السادس');
+    const[cls,setCls]=useState(4);
+    const[notif,setNotif]=useState(null);
+    
+    const[students,setStudents]=useState(()=>{
+        try{const s=localStorage.getItem('eduData');return s?JSON.parse(s):[];}catch{return[];}
+    });
+    
+    useEffect(()=>{localStorage.setItem('eduData',JSON.stringify(students))},[students]);
+    
+    const notify=(msg,type='ok')=>{setNotif({msg,type});setTimeout(()=>setNotif(null),4000)};
+    
+    return(
+        <div className="min-h-screen">
+            <Notif msg={notif?.msg} type={notif?.type} hide={()=>setNotif(null)}/>
+            <Header/><Nav tab={tab} set={setTab}/>
+            <main className="max-w-7xl mx-auto px-4 py-6">
+                {tab==='home'&&<Home students={students} grade={grade} cls={cls}/>}
+                {tab==='students'&&<Students students={students} setStudents={setStudents} grade={grade} setGrade={setGrade} cls={cls} setCls={setCls} notify={notify}/>}
+                {tab==='p2'&&<P2Page students={students} setStudents={setStudents} grade={grade} setGrade={setGrade} cls={cls} setCls={setCls} notify={notify}/>}
+                {tab==='beh'&&<BehPage students={students} setStudents={setStudents} grade={grade} cls={cls} notify={notify}/>}
+                {tab==='stats'&&<Stats students={students} grade={grade} cls={cls}/>}
+                {tab==='plans'&&<Plans students={students} grade={grade} cls={cls}/>}
+            </main>
+            <footer className="bg-[#132847]/50 border-t border-[#C9A227]/20 py-6 mt-8"><p className="text-center text-white/40 text-sm">© {new Date().getFullYear()} {CFG.school}</p></footer>
+        </div>
+    );
+};
+
+ReactDOM.render(<App/>,document.getElementById('root'));
+</script>
+</body>
+</html>
